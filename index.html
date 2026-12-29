@@ -1954,10 +1954,10 @@ async function deleteWeight(id) {
 }
 
 // =========================================================
-// SYNC APPLE SALUTE (TOKEN + RPC + IMPORT JSON)
+// SYNC APPLE SALUTE (IMPORT EXPORT.XML + COMANDI RAPIDI)
 // =========================================================
 function openSyncModal() {
-  const endpoint = `${SUPABASE_URL}/rest/v1/rpc/sync_apple_health`;
+  const endpointQuick = `${SUPABASE_URL}/rest/v1/rpc/sync_quick`;
   const token = state.profile.sync_token || '';
   const samplePayload = JSON.stringify({
     date: todayISO(),
@@ -1967,39 +1967,486 @@ function openSyncModal() {
   }, null, 2);
 
   openModal('Sync Apple Salute & Watch', `
-    <p style="font-size:13px;color:var(--muted);margin-top:0;line-height:1.45;">
-      Usa questo endpoint e il tuo token personale dentro <strong>Comandi Rapidi iOS</strong> per inviare automaticamente i dati dal tuo Apple Watch al tuo account privato.
-    </p>
-
-    <div class="field">
-      <label>1. Endpoint URL (POST)</label>
-      <div class="code-box">${esc(endpoint)}</div>
-      <button class="btn btn-secondary btn-sm" onclick="copyText('${endpoint}', 'URL copiato!')">Copia URL</button>
-    </div>
-
-    <div class="field">
-      <label>2. Il tuo Token Personale (p_sync_token)</label>
-      <div class="code-box">${esc(token)}</div>
-      <div class="row-flex">
-        <button class="btn btn-secondary btn-sm" onclick="copyText('${token}', 'Token copiato!')">Copia Token</button>
-        <button class="btn btn-danger btn-sm" onclick="regenerateSyncToken()">Rigenera</button>
+    <div class="stat-box" style="border-color:rgba(16,185,129,0.45);margin-bottom:14px;">
+      <div class="row-between" style="margin-bottom:6px;">
+        <div style="font-size:14.5px;font-weight:800;color:#6ee7b7;">Importa Storico Apple Salute (export.xml)</div>
+        <span class="badge badge-green">Strada A</span>
+      </div>
+      <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;line-height:1.45;">
+        Carica il file <strong>export.xml</strong> estratto dallo ZIP di Apple Salute (da PC o iPhone). Legge il file a blocchi senza bloccare il browser e importa <strong>passi, notti con fasi REM/Profondo/Principale/Veglia, corse con dinamiche e peso</strong> nel tuo account.
+      </p>
+      <div class="field">
+        <label>Intervallo storico da importare</label>
+        <select id="xml-days-range" class="input" style="padding:9px 11px;font-size:13.5px;">
+          <option value="30">Ultimi 30 giorni</option>
+          <option value="90" selected>Ultimi 90 giorni (consigliato)</option>
+          <option value="180">Ultimi 6 mesi</option>
+          <option value="365">Ultimo anno</option>
+          <option value="9999">Tutto lo storico</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Seleziona file export.xml</label>
+        <input id="xml-file-input" type="file" accept=".xml,text/xml" class="input" style="padding:8px;font-size:13px;" />
+      </div>
+      <button id="xml-import-btn" class="btn btn-primary" onclick="startAppleHealthXmlImport()">Avvia Importazione Storico</button>
+      <div id="xml-progress-box" class="hidden" style="margin-top:10px;">
+        <div style="height:8px;background:var(--bg);border-radius:999px;overflow:hidden;margin-bottom:6px;">
+          <div id="xml-progress-bar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--cyan),var(--green));transition:width .15s;"></div>
+        </div>
+        <div id="xml-progress-text" style="font-size:12px;color:var(--muted);line-height:1.4;"></div>
       </div>
     </div>
 
-    <div class="field">
-      <label>3. Header richiesti nel Comando Rapido</label>
-      <div class="code-box">apikey: ${esc(SUPABASE_PUBLISHABLE_KEY)}<br/>Content-Type: application/json</div>
-      <button class="btn btn-secondary btn-sm" onclick="copyText('${SUPABASE_PUBLISHABLE_KEY}', 'apikey copiata!')">Copia apikey</button>
-    </div>
+    <details style="margin-bottom:12px;">
+      <summary style="cursor:pointer;font-size:13.5px;font-weight:700;color:var(--text);padding:8px 0;">
+        Dati per Comando Rapido iOS (Sync automatico giornaliero)
+      </summary>
+      <div style="padding-top:8px;">
+        <div class="field">
+          <label>1. Endpoint URL rapido (POST)</label>
+          <div class="code-box">${esc(endpointQuick)}</div>
+          <button class="btn btn-secondary btn-sm" onclick="copyText('${endpointQuick}', 'URL copiato!')">Copia URL</button>
+        </div>
 
-    <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+        <div class="field">
+          <label>2. Il tuo Token Personale (p_sync_token)</label>
+          <div class="code-box">${esc(token)}</div>
+          <div class="row-flex">
+            <button class="btn btn-secondary btn-sm" onclick="copyText('${token}', 'Token copiato!')">Copia Token</button>
+            <button class="btn btn-danger btn-sm" onclick="regenerateSyncToken()">Rigenera</button>
+          </div>
+        </div>
 
-    <div class="field">
-      <label>Test rapido / Importa JSON manuale</label>
-      <textarea id="sync-json-input" class="input" style="min-height:130px;font-family:monospace;font-size:12px;">${esc(samplePayload)}</textarea>
-    </div>
-    <button class="btn btn-primary" onclick="runManualSync()">Invia JSON a Supabase</button>
+        <div class="field">
+          <label>3. Intestazione apikey</label>
+          <div class="code-box">${esc(SUPABASE_PUBLISHABLE_KEY)}</div>
+          <button class="btn btn-secondary btn-sm" onclick="copyText('${SUPABASE_PUBLISHABLE_KEY}', 'apikey copiata!')">Copia apikey</button>
+        </div>
+      </div>
+    </details>
+
+    <details>
+      <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);padding:6px 0;">
+        Test manuale JSON (avanzato)
+      </summary>
+      <div style="padding-top:8px;">
+        <div class="field">
+          <textarea id="sync-json-input" class="input" style="min-height:120px;font-family:monospace;font-size:11.5px;">${esc(samplePayload)}</textarea>
+        </div>
+        <button class="btn btn-secondary" style="width:100%;" onclick="runManualSync()">Invia JSON di prova</button>
+      </div>
+    </details>
   `);
+}
+
+function getXmlAttr(line, name) {
+  const idx = line.indexOf(name + '="');
+  if (idx === -1) return null;
+  const start = idx + name.length + 2;
+  const end = line.indexOf('"', start);
+  return end === -1 ? null : line.slice(start, end);
+}
+
+function parseAppleDateMs(str) {
+  if (!str) return NaN;
+  const parts = str.split(' ');
+  if (parts.length < 2) return Date.parse(str);
+  let tz = parts[2] || '+0000';
+  if (tz.length === 5 && (tz[0] === '+' || tz[0] === '-')) {
+    tz = tz.slice(0, 3) + ':' + tz.slice(3);
+  }
+  return Date.parse(`${parts[0]}T${parts[1]}${tz}`);
+}
+
+function addOneDayISO(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function dedupSumIntervals(watchArr, otherArr) {
+  let total = 0;
+  for (let i = 0; i < watchArr.length; i++) total += watchArr[i].v;
+  if (otherArr.length === 0) return total;
+  if (watchArr.length === 0) {
+    for (let i = 0; i < otherArr.length; i++) total += otherArr[i].v;
+    return total;
+  }
+  watchArr.sort((a, b) => a.s - b.s);
+  const merged = [];
+  for (let i = 0; i < watchArr.length; i++) {
+    const s = watchArr[i].s - 60000;
+    const e = watchArr[i].e + 60000;
+    if (merged.length === 0 || s > merged[merged.length - 1][1]) {
+      merged.push([s, e]);
+    } else if (e > merged[merged.length - 1][1]) {
+      merged[merged.length - 1][1] = e;
+    }
+  }
+  for (let i = 0; i < otherArr.length; i++) {
+    const o = otherArr[i];
+    let overlaps = false;
+    for (let j = 0; j < merged.length; j++) {
+      if (o.s <= merged[j][1] && o.e >= merged[j][0]) { overlaps = true; break; }
+      if (merged[j][0] > o.e) break;
+    }
+    if (!overlaps) total += o.v;
+  }
+  return total;
+}
+
+function mergeStageMinutes(intervals) {
+  if (!intervals || intervals.length === 0) return { min: 0, merged: [] };
+  intervals.sort((a, b) => a[0] - b[0]);
+  const merged = [[intervals[0][0], intervals[0][1]]];
+  for (let i = 1; i < intervals.length; i++) {
+    const cur = intervals[i];
+    const last = merged[merged.length - 1];
+    if (cur[0] <= last[1]) {
+      if (cur[1] > last[1]) last[1] = cur[1];
+    } else {
+      merged.push([cur[0], cur[1]]);
+    }
+  }
+  let ms = 0;
+  for (let i = 0; i < merged.length; i++) ms += Math.max(0, merged[i][1] - merged[i][0]);
+  return { min: Math.round(ms / 60000), merged };
+}
+
+async function startAppleHealthXmlImport() {
+  const fileInput = document.getElementById('xml-file-input');
+  const file = fileInput?.files?.[0];
+  if (!file) return showToast('Seleziona prima il file export.xml');
+
+  const daysRange = Number(document.getElementById('xml-days-range').value) || 90;
+  const cutoffDate = daysRange >= 9000 ? '1970-01-01' : offsetISO(daysRange);
+
+  const btn = document.getElementById('xml-import-btn');
+  const pBox = document.getElementById('xml-progress-box');
+  const pBar = document.getElementById('xml-progress-bar');
+  const pTxt = document.getElementById('xml-progress-text');
+
+  btn.disabled = true;
+  btn.textContent = 'Lettura in corso...';
+  pBox.classList.remove('hidden');
+  pBar.style.width = '2%';
+  pTxt.textContent = `Analisi di ${file.name} (${(file.size / 1048576).toFixed(1)} MB)...`;
+
+  const stepsByDay = {};
+  const kcalByDay = {};
+  const rhrByDay = {};
+  const hrvByDay = {};
+  const vo2ByDay = {};
+  const weightByDay = {};
+  const sleepByNight = {};
+  const runsList = [];
+
+  let inRunningWorkout = false;
+  let curRun = null;
+
+  const CHUNK_SIZE = 4 * 1024 * 1024;
+  const decoder = new TextDecoder('utf-8');
+  let offset = 0;
+  let leftover = '';
+  let lastUiUpdate = 0;
+
+  try {
+    while (offset < file.size) {
+      const slice = file.slice(offset, offset + CHUNK_SIZE);
+      const buf = await slice.arrayBuffer();
+      const text = leftover + decoder.decode(buf, { stream: offset + CHUNK_SIZE < file.size });
+      const lines = text.split('\n');
+      leftover = lines.pop() || '';
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+
+        if (inRunningWorkout) {
+          if (line.includes('</Workout>')) {
+            if (curRun && curRun.distance_km > 0.1 && curRun.duration_sec > 30) {
+              if (!curRun.avg_pace_sec) curRun.avg_pace_sec = Math.round(curRun.duration_sec / curRun.distance_km);
+              runsList.push(curRun);
+            }
+            inRunningWorkout = false;
+            curRun = null;
+            continue;
+          }
+          if (line.includes('<WorkoutStatistics ')) {
+            const st = getXmlAttr(line, 'type');
+            if (st === 'HKQuantityTypeIdentifierDistanceWalkingRunning') {
+              const s = Number(getXmlAttr(line, 'sum'));
+              const u = getXmlAttr(line, 'unit') || 'km';
+              if (s > 0) curRun.distance_km = u === 'mi' ? Number((s * 1.60934).toFixed(2)) : u === 'm' ? Number((s / 1000).toFixed(2)) : Number(s.toFixed(2));
+            } else if (st === 'HKQuantityTypeIdentifierActiveEnergyBurned') {
+              const s = Number(getXmlAttr(line, 'sum'));
+              const u = getXmlAttr(line, 'unit') || 'kcal';
+              if (s > 0) curRun.kcal = Math.round(u === 'kJ' ? s / 4.184 : s);
+            } else if (st === 'HKQuantityTypeIdentifierHeartRate') {
+              const avg = Number(getXmlAttr(line, 'average'));
+              const max = Number(getXmlAttr(line, 'maximum'));
+              if (avg > 0) curRun.avg_hr = Math.round(avg);
+              if (max > 0) curRun.max_hr = Math.round(max);
+            } else if (st === 'HKQuantityTypeIdentifierRunningPower') {
+              const avg = Number(getXmlAttr(line, 'average'));
+              if (avg > 0) curRun.avg_power_w = Math.round(avg);
+            } else if (st === 'HKQuantityTypeIdentifierRunningStrideLength') {
+              const avg = Number(getXmlAttr(line, 'average'));
+              const u = getXmlAttr(line, 'unit') || 'm';
+              if (avg > 0) curRun.stride_length_m = Number((u === 'cm' ? avg / 100 : avg).toFixed(2));
+            } else if (st === 'HKQuantityTypeIdentifierRunningVerticalOscillation') {
+              const avg = Number(getXmlAttr(line, 'average'));
+              const u = getXmlAttr(line, 'unit') || 'cm';
+              if (avg > 0) curRun.vertical_osc_cm = Number((u === 'm' ? avg * 100 : avg).toFixed(1));
+            } else if (st === 'HKQuantityTypeIdentifierRunningGroundContactTime') {
+              const avg = Number(getXmlAttr(line, 'average'));
+              if (avg > 0) curRun.ground_contact_ms = Math.round(avg);
+            } else if (st === 'HKQuantityTypeIdentifierStepCount') {
+              const s = Number(getXmlAttr(line, 'sum'));
+              if (s > 0 && curRun.duration_sec > 60) {
+                curRun.cadence_spm = Math.round(s / (curRun.duration_sec / 60));
+              }
+            }
+          } else if (line.includes('<MetadataEntry ') && line.includes('HKElevationAscended')) {
+            const valStr = getXmlAttr(line, 'value') || '';
+            const m = valStr.match(/([0-9.]+)\s*(\w+)?/);
+            if (m) {
+              const num = Number(m[1]);
+              const u = (m[2] || 'cm').toLowerCase();
+              curRun.elevation_gain_m = Math.round(u === 'cm' ? num / 100 : u === 'ft' ? num * 0.3048 : num);
+            }
+          }
+          continue;
+        }
+
+        if (line.includes('<Workout ') && line.includes('HKWorkoutActivityTypeRunning')) {
+          const startStr = getXmlAttr(line, 'startDate');
+          if (!startStr || startStr.slice(0, 10) < cutoffDate) continue;
+          const durVal = Number(getXmlAttr(line, 'duration')) || 0;
+          const durUnit = getXmlAttr(line, 'durationUnit') || 'min';
+          const durSec = Math.round(durUnit === 'min' ? durVal * 60 : durUnit === 'hr' ? durVal * 3600 : durVal);
+          const distAttr = Number(getXmlAttr(line, 'totalDistance')) || 0;
+          const distUnit = getXmlAttr(line, 'totalDistanceUnit') || 'km';
+          const distKm = distAttr > 0 ? (distUnit === 'mi' ? Number((distAttr * 1.60934).toFixed(2)) : distUnit === 'm' ? Number((distAttr / 1000).toFixed(2)) : Number(distAttr.toFixed(2))) : 0;
+          const kcalAttr = Number(getXmlAttr(line, 'totalEnergyBurned')) || 0;
+          const kcalUnit = getXmlAttr(line, 'totalEnergyBurnedUnit') || 'kcal';
+          const startMs = parseAppleDateMs(startStr);
+
+          curRun = {
+            user_id: state.user.id,
+            started_at: isNaN(startMs) ? new Date().toISOString() : new Date(startMs).toISOString(),
+            distance_km: distKm,
+            duration_sec: durSec,
+            avg_pace_sec: null,
+            elevation_gain_m: null,
+            kcal: kcalAttr > 0 ? Math.round(kcalUnit === 'kJ' ? kcalAttr / 4.184 : kcalAttr) : null,
+            avg_hr: null, max_hr: null, vo2max: null,
+            cadence_spm: null, stride_length_m: null, avg_power_w: null,
+            vertical_osc_cm: null, ground_contact_ms: null
+          };
+          if (line.includes('/>')) {
+            if (curRun.distance_km > 0.1 && curRun.duration_sec > 30) {
+              curRun.avg_pace_sec = Math.round(curRun.duration_sec / curRun.distance_km);
+              runsList.push(curRun);
+            }
+            curRun = null;
+          } else {
+            inRunningWorkout = true;
+          }
+          continue;
+        }
+
+        if (!line.includes('<Record ')) continue;
+        const type = getXmlAttr(line, 'type');
+        if (!type) continue;
+
+        const isStep = type === 'HKQuantityTypeIdentifierStepCount';
+        const isKcal = type === 'HKQuantityTypeIdentifierActiveEnergyBurned';
+        const isRhr = type === 'HKQuantityTypeIdentifierRestingHeartRate';
+        const isHrv = type === 'HKQuantityTypeIdentifierHeartRateVariabilitySDNN';
+        const isVo2 = type === 'HKQuantityTypeIdentifierVO2Max';
+        const isWeight = type === 'HKQuantityTypeIdentifierBodyMass';
+        const isSleep = type === 'HKCategoryTypeIdentifierSleepAnalysis';
+        if (!isStep && !isKcal && !isRhr && !isHrv && !isVo2 && !isWeight && !isSleep) continue;
+
+        const startStr = getXmlAttr(line, 'startDate');
+        if (!startStr) continue;
+        const day = startStr.slice(0, 10);
+        if (day < cutoffDate) continue;
+
+        const src = (getXmlAttr(line, 'sourceName') || '') + ' ' + (getXmlAttr(line, 'device') || '');
+        const isWatch = /watch/i.test(src);
+
+        if (isStep || isKcal) {
+          const val = Number(getXmlAttr(line, 'value'));
+          if (!(val > 0)) continue;
+          const unit = getXmlAttr(line, 'unit') || '';
+          const normVal = (isKcal && unit === 'kJ') ? val / 4.184 : val;
+          const sMs = parseAppleDateMs(startStr);
+          const eMs = parseAppleDateMs(getXmlAttr(line, 'endDate') || startStr);
+          const map = isStep ? stepsByDay : kcalByDay;
+          if (!map[day]) map[day] = { watch: [], other: [] };
+          (isWatch ? map[day].watch : map[day].other).push({ s: sMs, e: eMs, v: normVal });
+        } else if (isRhr) {
+          const val = Number(getXmlAttr(line, 'value'));
+          if (val > 25 && val < 140) (rhrByDay[day] ||= []).push(val);
+        } else if (isHrv) {
+          const val = Number(getXmlAttr(line, 'value'));
+          if (val > 0 && val < 300) (hrvByDay[day] ||= []).push(val);
+        } else if (isVo2) {
+          const val = Number(getXmlAttr(line, 'value'));
+          if (val > 10 && val < 95) (vo2ByDay[day] ||= []).push(val);
+        } else if (isWeight) {
+          const val = Number(getXmlAttr(line, 'value'));
+          const unit = getXmlAttr(line, 'unit') || 'kg';
+          const kg = unit === 'lb' ? val * 0.453592 : val;
+          if (kg > 25 && kg < 250) {
+            const ts = parseAppleDateMs(startStr);
+            if (!weightByDay[day] || ts >= weightByDay[day].ts) {
+              weightByDay[day] = { ts, kg: Number(kg.toFixed(2)) };
+            }
+          }
+        } else if (isSleep) {
+          const sval = getXmlAttr(line, 'value') || '';
+          let stage = null;
+          if (sval.includes('AsleepREM')) stage = 'rem';
+          else if (sval.includes('AsleepDeep')) stage = 'deep';
+          else if (sval.includes('AsleepCore') || sval.includes('AsleepUnspecified') || sval === 'HKCategoryValueSleepAnalysisAsleep') stage = 'core';
+          else if (sval.includes('Awake')) stage = 'awake';
+          if (!stage) continue;
+
+          const sMs = parseAppleDateMs(startStr);
+          const eMs = parseAppleDateMs(getXmlAttr(line, 'endDate') || startStr);
+          if (isNaN(sMs) || isNaN(eMs) || eMs <= sMs) continue;
+
+          const startHour = Number(startStr.slice(11, 13)) || 0;
+          const wakeDay = startHour >= 18 ? addOneDayISO(day) : day;
+          if (!sleepByNight[wakeDay]) {
+            sleepByNight[wakeDay] = {
+              watch: { rem: [], deep: [], core: [], awake: [] },
+              other: { rem: [], deep: [], core: [], awake: [] }
+            };
+          }
+          (isWatch ? sleepByNight[wakeDay].watch : sleepByNight[wakeDay].other)[stage].push([sMs, eMs]);
+        }
+      }
+
+      offset += CHUNK_SIZE;
+      const nowMs = Date.now();
+      if (nowMs - lastUiUpdate > 120 || offset >= file.size) {
+        lastUiUpdate = nowMs;
+        const readPct = Math.min(75, Math.round((offset / file.size) * 75));
+        pBar.style.width = `${readPct}%`;
+        pTxt.textContent = `Letti ${(Math.min(file.size, offset) / 1048576).toFixed(0)} MB su ${(file.size / 1048576).toFixed(0)} MB...`;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+
+    const allDailyDates = new Set([
+      ...Object.keys(stepsByDay), ...Object.keys(kcalByDay),
+      ...Object.keys(rhrByDay), ...Object.keys(hrvByDay), ...Object.keys(vo2ByDay)
+    ]);
+    const dailyRows = [];
+    for (const d of allDailyDates) {
+      const st = stepsByDay[d] ? Math.round(dedupSumIntervals(stepsByDay[d].watch, stepsByDay[d].other)) : 0;
+      const kc = kcalByDay[d] ? Math.round(dedupSumIntervals(kcalByDay[d].watch, kcalByDay[d].other)) : null;
+      const avgArr = (arr) => arr && arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+      const rhr = avgArr(rhrByDay[d]);
+      const hrv = avgArr(hrvByDay[d]);
+      const vo2 = avgArr(vo2ByDay[d]);
+      dailyRows.push({
+        user_id: state.user.id,
+        log_date: d,
+        steps: st,
+        active_kcal: kc,
+        resting_hr: rhr ? Math.round(rhr) : null,
+        hrv_ms: hrv ? Number(hrv.toFixed(1)) : null,
+        vo2max: vo2 ? Number(vo2.toFixed(1)) : null,
+        updated_at: new Date().toISOString()
+      });
+    }
+
+    const sleepRows = [];
+    for (const [wakeDay, data] of Object.entries(sleepByNight)) {
+      const hasWatch = data.watch.rem.length + data.watch.deep.length + data.watch.core.length > 0;
+      const src = hasWatch ? data.watch : data.other;
+      const rem = mergeStageMinutes(src.rem);
+      const deep = mergeStageMinutes(src.deep);
+      const core = mergeStageMinutes(src.core);
+      const awake = mergeStageMinutes(src.awake);
+      const totalMin = rem.min + deep.min + core.min;
+      if (totalMin < 60) continue;
+
+      const allSleep = [...rem.merged, ...deep.merged, ...core.merged];
+      let minSleepStart = Infinity, maxSleepEnd = 0;
+      for (const seg of allSleep) {
+        if (seg[0] < minSleepStart) minSleepStart = seg[0];
+        if (seg[1] > maxSleepEnd) maxSleepEnd = seg[1];
+      }
+      let interruptions = 0;
+      for (const aw of awake.merged) {
+        if (aw[0] >= minSleepStart && aw[1] <= maxSleepEnd && (aw[1] - aw[0]) >= 60000) {
+          interruptions++;
+        }
+      }
+      sleepRows.push({
+        user_id: state.user.id,
+        log_date: wakeDay,
+        total_min: totalMin,
+        interruptions,
+        rem_min: rem.min,
+        deep_min: deep.min,
+        core_min: core.min,
+        awake_min: awake.min,
+        updated_at: new Date().toISOString()
+      });
+    }
+
+    const weightRows = Object.entries(weightByDay).map(([d, o]) => ({
+      user_id: state.user.id, log_date: d, weight_kg: o.kg
+    }));
+
+    const runMap = new Map();
+    for (const r of runsList) {
+      const rDay = r.started_at.slice(0, 10);
+      if (!r.vo2max && vo2ByDay[rDay]?.length) {
+        r.vo2max = Number((vo2ByDay[rDay].reduce((a, b) => a + b, 0) / vo2ByDay[rDay].length).toFixed(1));
+      }
+      runMap.set(r.started_at, r);
+    }
+    const uniqueRuns = Array.from(runMap.values());
+
+    pBar.style.width = '80%';
+    pTxt.textContent = `Trovati ${dailyRows.length} giorni, ${sleepRows.length} notti, ${uniqueRuns.length} corse, ${weightRows.length} pesate. Caricamento su Supabase...`;
+
+    const upsertBatches = async (table, rows, conflictCols) => {
+      for (let i = 0; i < rows.length; i += 60) {
+        const chunk = rows.slice(i, i + 60);
+        const { error } = await sb.from(table).upsert(chunk, { onConflict: conflictCols });
+        if (error) throw new Error(`${table}: ${error.message}`);
+      }
+    };
+
+    if (dailyRows.length) await upsertBatches('daily_metrics', dailyRows, 'user_id,log_date');
+    pBar.style.width = '86%';
+    if (sleepRows.length) await upsertBatches('sleep_logs', sleepRows, 'user_id,log_date');
+    pBar.style.width = '92%';
+    if (weightRows.length) await upsertBatches('weight_logs', weightRows, 'user_id,log_date');
+    pBar.style.width = '96%';
+    if (uniqueRuns.length) await upsertBatches('runs', uniqueRuns, 'user_id,started_at');
+
+    pBar.style.width = '100%';
+    pTxt.innerHTML = `<strong style="color:#6ee7b7;">Importazione completata!</strong> Caricati ${dailyRows.length} giorni di attività, ${sleepRows.length} notti di sonno, ${uniqueRuns.length} corse e ${weightRows.length} pesate.`;
+    await loadAllData();
+    showToast('Storico Apple Salute importato!');
+  } catch (err) {
+    console.error(err);
+    pTxt.innerHTML = `<strong style="color:#fca5a5;">Errore:</strong> ${esc(err.message || 'Impossibile leggere il file')}`;
+    showToast('Errore importazione');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Avvia Importazione Storico';
+  }
 }
 
 async function regenerateSyncToken() {
